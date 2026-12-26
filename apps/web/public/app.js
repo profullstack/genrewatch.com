@@ -1633,3 +1633,33 @@ function initPlayerSection(section) {
   // iOS and on a back/forward navigation.
   window.addEventListener('pagehide', teardown);
 }
+
+/* ------------------------------------------------ 4K Media promo banner -- */
+/* Remembers a dismissal across pages. This lives in the external bundle, not
+   inline in the Layout, because the site runs under a strict CSP (script-src
+   'self') that forbids inline script -- the banner markup therefore carries no
+   onclick, and the close button is wired here. */
+(function () {
+  try {
+    var KEY = 'promo-4kmedia-dismissed';
+    var el = document.getElementById('promo-4k');
+    if (!el) return;
+    if (localStorage.getItem(KEY) === '1') {
+      el.hidden = true;
+      return;
+    }
+    var btn = el.querySelector('[data-promo-close]');
+    if (btn) {
+      btn.addEventListener('click', function () {
+        el.hidden = true;
+        try {
+          localStorage.setItem(KEY, '1');
+        } catch (e) {
+          /* private mode: banner still closes for this page view */
+        }
+      });
+    }
+  } catch (e) {
+    /* never let a promo banner break the page */
+  }
+})();

@@ -165,6 +165,33 @@ export const Layout = (props) => (
       <a class="skip" href="#main">
         Skip to content
       </a>
+      {/* Cross-promo for 4K Media, the premium IPTV service featured on
+        ch4nnels.com. Dismissible, but the close handler rides in public/app.js:
+        the strict CSP (script-src 'self') forbids an inline script, so there is
+        no onclick here. The banner renders for everyone; app.js hides it on load
+        for anyone who has dismissed it before (localStorage). */}
+      <div class="promo-banner" id="promo-4k">
+        <a
+          class="promo-banner-link"
+          href="https://ch4nnels.com/p/4kmedia"
+          rel="noopener sponsored"
+          target="_blank"
+        >
+          <span class="promo-banner-text">
+            Watch everything in 4K — premium IPTV from 4K Media. Use code{' '}
+            <strong>GEORGE10</strong>
+          </span>
+          <span class="promo-banner-cta">Get it →</span>
+        </a>
+        <button
+          type="button"
+          class="promo-banner-close"
+          data-promo-close
+          aria-label="Dismiss this offer"
+        >
+          ×
+        </button>
+      </div>
       <header class="topbar">
         {/*
           The wordmark where there is room, the square mark where there is not.

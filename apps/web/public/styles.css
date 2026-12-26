@@ -2529,3 +2529,59 @@ li.result img {
     --ok: oklch(0.78 0.16 155);
   }
 }
+/* ------------------------------------------------ 4K Media cross-promo -- */
+/* A thin dismissible bar promoting ch4nnels.com's featured 4K IPTV service.
+   Markup in Layout.jsx, dismissal in public/app.js (CSP forbids inline JS). */
+.promo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  position: relative;
+  padding: 0.4rem 2rem 0.4rem 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.3;
+  color: #eaf0ff;
+  background: linear-gradient(90deg, #1b2a4a, #2a1b4a);
+}
+.promo-banner[hidden] {
+  display: none;
+}
+.promo-banner-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  color: inherit;
+  text-decoration: none;
+}
+.promo-banner-link:hover .promo-banner-cta {
+  text-decoration: underline;
+}
+.promo-banner-text strong {
+  color: #ffd54a;
+}
+.promo-banner-cta {
+  white-space: nowrap;
+  font-weight: 600;
+  color: #9ad0ff;
+}
+.promo-banner-close {
+  position: absolute;
+  right: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0.2rem 0.4rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #9fb0d0;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.promo-banner-close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
