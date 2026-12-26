@@ -62,21 +62,48 @@ describe('a failed import leaves the previous address in place', () => {
     expect(out.sameUrlMessage).not.toContain('still saved');
     expect(out.storedAfterSameUrl).toBe('http://line.example.test/playlist/me/secret/m3u');
   });
+});
 
-  /*
-   * The other direction, which arrived with more than one list per reader.
-   *
-   * Every case above corrects a list that exists, and the address that worked goes
-   * back. Adding a second provider has nothing to go back TO, so the undo is to
-   * remove the row this attempt created -- otherwise a typo leaves a broken line
-   * sitting in settings forever, which is the same mess the rollback was written to
-   * prevent, reached from the opposite side.
-   */
-  test('a failed ADD removes the row it created, rather than leaving a broken line', () => {
-    expect(out.failedAddMessage).toStartWith('Could not read that list');
-    // Not "your previous address is still saved": there was no previous address,
-    // and saying so would be a lie about a list that no longer exists.
-    expect(out.failedAddMessage).not.toContain('still saved');
-    expect(out.rowAfterFailedAdd).toBe(null);
+/**
+ * A new add is KEPT when the provider does not answer.
+ *
+ * Deleting it was what made "adding a new one doesn't save" true: a line whose
+ * host is briefly down, or gone for good, vanished on save instead of landing
+ * with its error on the page where the reader could see it and the poller could
+ * retry it. A new add has no earlier working address to lose, so there is nothing
+ * to protect by throwing it away.
+ */
+describe('a failed add keeps the address instead of deleting it', () => {
+  test('the row survives a provider that did not answer', () => {
+    expect(out.rowAfterFailedAdd).toBe('http://new.example.test/playlist/me/secret/m3u');
+  });
+
+  test('the reader is told it saved, not that nothing happened', () => {
+    expect(out.addFailureMessage).toStartWith('Saved your address');
+  });
+
+  test('the failure is recorded so the page and the poller can see it', () => {
+    expect(out.errorAfterFailedAdd).toBe('the provider answered 503');
+  });
+});
+
+/**
+ * An already-failing line can be replaced, even with an address that is itself
+ * briefly unreachable.
+ *
+ * The rollback protects a WORKING credential from a typo. A line that is already
+ * failing -- an expired subscription, or a provider whose domain no longer
+ * resolves -- is not that, so snapping the reader's new address back to the dead
+ * one is the opposite of a fix. The new address stands.
+ */
+describe('replacing a dead line keeps the new address', () => {
+  test('the new address is not reverted to the dead one', () => {
+    expect(out.storedAfterReplaceDead).toBe(
+      'http://replacement.example.test/playlist/me/secret/m3u',
+    );
+  });
+
+  test('the reader is told it saved', () => {
+    expect(out.replaceDeadMessage).toStartWith('Saved your address');
   });
 });

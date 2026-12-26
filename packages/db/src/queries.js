@@ -4218,6 +4218,59 @@ export async function createUserWithEmail(email) {
   return row.id;
 }
 
+/* ------------------------------------------------------------- hdtilt link -- */
+
+/** The reader's connected hdtilt account (sealed tokens), or null. */
+export async function getHdtiltAccount(userId) {
+  const [row] = await sql`
+    select user_id, access_token, refresh_token, expires_at, library_version,
+           connected_at, last_synced_at
+    from hdtilt_accounts where user_id = ${userId}
+  `;
+  return row ?? null;
+}
+
+/** Upsert the link and its tokens (sealed by the caller). */
+export async function saveHdtiltAccount({ userId, accessToken, refreshToken, expiresAt }) {
+  const [row] = await sql`
+    insert into hdtilt_accounts ${sql({
+      user_id: userId,
+      access_token: accessToken,
+      refresh_token: refreshToken ?? null,
+      expires_at: expiresAt ?? null,
+    })}
+    on conflict (user_id) do update set
+      access_token = excluded.access_token,
+      refresh_token = excluded.refresh_token,
+      expires_at = excluded.expires_at,
+      connected_at = now()
+    returning user_id
+  `;
+  return row ?? null;
+}
+
+/** Replace just the tokens after a refresh. */
+export async function updateHdtiltTokens({ userId, accessToken, refreshToken, expiresAt }) {
+  await sql`
+    update hdtilt_accounts set
+      access_token = ${accessToken},
+      refresh_token = ${refreshToken ?? null},
+      expires_at = ${expiresAt ?? null}
+    where user_id = ${userId}
+  `;
+}
+
+export async function markHdtiltSynced({ userId, libraryVersion }) {
+  await sql`
+    update hdtilt_accounts set last_synced_at = now(), library_version = ${libraryVersion ?? null}
+    where user_id = ${userId}
+  `;
+}
+
+export async function deleteHdtiltAccount(userId) {
+  await sql`delete from hdtilt_accounts where user_id = ${userId}`;
+}
+
 export async function deleteUser(userId) {
   await sql`delete from users where id = ${userId}`;
 }

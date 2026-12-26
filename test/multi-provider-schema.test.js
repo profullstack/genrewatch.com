@@ -128,11 +128,14 @@ describe('the writes that used to mean "their list"', () => {
     expect(playlists).toContain('playlistId: targetId,');
   });
 
-  test('a failed add removes only the row that add created', () => {
-    expect(playlists).toContain('const addedRow = !playlistId');
-    expect(playlists).toContain(
-      'if (addedRow && targetId) await q.deletePlaylist(userId, targetId)',
-    );
+  test('a failed add is KEPT, not deleted (#156)', () => {
+    // The old behaviour -- delete the row a failed add created -- is what made
+    // "adding a new one doesn't save" true for a provider that was briefly down.
+    // A new add (no previous) now stays with its error on it so the reader can
+    // see it and the poller can retry.
+    expect(playlists).not.toContain('const addedRow = !playlistId');
+    expect(playlists).not.toContain('await q.deletePlaylist(userId, targetId)');
+    expect(playlists).toContain("if (!previous) return 'kept';");
   });
 });
 

@@ -53,7 +53,9 @@ mock.module('@genre/db/queries', () => ({
     if (row) row.last_error = error;
   },
   markPlaylistFresh: async () => {},
-  // A failed ADD removes the row it created. An edit never reaches this.
+  // Nothing in importPlaylist deletes on failure any more (#156) -- a failed add
+  // is kept so it can be seen and retried. This stays a faithful stub in case
+  // that changes: if a regression starts deleting again, the add assertions catch it.
   deletePlaylist: async () => {
     row = null;
   },
@@ -111,6 +113,16 @@ const attempt = async (url, label = 'My line') => {
   }
 };
 
+// An ADD (no id), the way the add form posts it. A failing one must keep the row.
+const attemptAdd = async (url, label = 'New line') => {
+  try {
+    await importPlaylist({ userId: 'u1', url, label });
+    return null;
+  } catch (err) {
+    return err.message;
+  }
+};
+
 const out = {};
 
 // A good first import, which everything below is measured against.
@@ -139,25 +151,29 @@ globalThis.fetch = async () => new Response('down', { status: 500 });
 out.sameUrlMessage = await attempt(GOOD);
 out.storedAfterSameUrl = open(row.source_url);
 
-/*
- * A failed ADD, as opposed to a failed edit.
- *
- * Everything above corrects the address on a list that already exists, and the
- * rollback puts the working one back. Adding a SECOND provider has no previous
- * address to restore -- the row did not exist a moment ago -- so undoing it means
- * removing the row. Without that, one typo leaves a permanently broken line on the
- * settings page that the reader has to notice and clear out by hand.
- */
+// A brand-new add whose provider does not answer is KEPT, not deleted: the whole
+// point of #156. "Adding a new one doesn't save" was this row vanishing.
 row = null;
-globalThis.fetch = async () => new Response('no', { status: 404 });
-out.failedAddMessage = await (async () => {
-  try {
-    await importPlaylist({ userId: 'u1', url: BAD, label: 'A second line' });
-    return null;
-  } catch (err) {
-    return err.message;
-  }
-})();
-out.rowAfterFailedAdd = row;
+const NEW = 'http://new.example.test/playlist/me/secret/m3u';
+globalThis.fetch = async () => new Response('nope', { status: 503 });
+out.addFailureMessage = await attemptAdd(NEW, 'New line');
+out.rowAfterFailedAdd = row ? open(row.source_url) : null;
+out.errorAfterFailedAdd = row?.last_error ?? null;
+
+// A line that is ALREADY failing (a dead provider) can be pointed at a new
+// address even if the new one does not answer on the first try: there is no
+// working credential to protect, so the new address stands.
+const DEAD = 'http://dead.example.test/playlist/me/secret/m3u';
+const REPLACEMENT = 'http://replacement.example.test/playlist/me/secret/m3u';
+row = {
+  id: ROW_ID,
+  user_id: 'u1',
+  label: 'Dead line',
+  source_url: seal(DEAD),
+  last_error: 'the provider answered 884',
+};
+globalThis.fetch = async () => new Response('nope', { status: 502 });
+out.replaceDeadMessage = await attempt(REPLACEMENT, 'Dead line');
+out.storedAfterReplaceDead = open(row.source_url);
 
 console.log(JSON.stringify(out));
