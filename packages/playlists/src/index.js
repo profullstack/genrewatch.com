@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { liveChannels, loginFromM3uUrl } from '@profullstack/stream-providers/xtream';
 import { canSealFor, ensurePlaylistKey, open, openOrLocked, seal } from '@genre/auth';
 import { matchTerms, normaliseTitle, parseM3uStream, rankChannelsForTitle } from '@genre/catalog';
 import { config } from '@genre/config';
@@ -29,6 +30,88 @@ export { playlistSource } from './source.js';
  * trace, because every one of them is something they can act on: a typo in the URL,
  * an expired line, a provider that is down.
  */
+/**
+ * Turn a raw fetch/DNS error into a line a reader can act on.
+ *
+ * A provider that is simply gone shows up as `getaddrinfo ENOTFOUND host` -- which
+ * is what every one of the dead IPTV hosts in production reads as -- and that is
+ * noise to a reader. A non-OK HTTP status is left as-is ("the provider answered
+ * 884"): it is already short, and the number is the one fact worth keeping when a
+ * panel answers with something non-standard.
+ */
+function humaniseFetchError(err) {
+  const m = String(err?.message ?? err);
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(m)) {
+    return "we could not find that address — the provider's domain is not responding";
+  }
+  if (/ECONNREFUSED/i.test(m)) return 'the provider refused the connection';
+  if (/ECONNRESET|EPIPE|socket hang up|other side closed/i.test(m)) {
+    return 'the connection to the provider dropped';
+  }
+  if (/certificate|self-signed|TLS|SSL|unable to verify/i.test(m)) {
+    return "the provider's security certificate could not be verified";
+  }
+  return m;
+}
+
+/**
+ * A status that means "your IP is not welcome" rather than "this list is wrong".
+ *
+ * Many IPTV panels refuse a datacenter IP outright: 403/429/451 are the standard
+ * forbiddings, and some answer with a vendor-custom code above the real HTTP range
+ * -- the one that prompted this is `884` from an nginx panel (`4kmedia.us`), which
+ * the same line serves fine to a home connection. Those are worth retrying through
+ * the fleet's residential egress. A plain 404 or 401 is the provider answering
+ * honestly (wrong address, bad credential) and must NOT trigger a retry, so a typo
+ * never drags a whole catalogue over a home uplink.
+ */
+export const looksIpBlocked = (status) =>
+  status === 403 || status === 429 || status === 451 || status > 599;
+
+/**
+ * Build an M3U from the Xtream API when the panel forbids the raw get.php.
+ *
+ * A growing number of panels answer get.php with a forbidding or vendor-custom
+ * code (4kmedia's is `884`) while still serving `player_api.php` -- the same
+ * channels behind a different door, to push their own app. We walk the API
+ * (live categories + streams) and hand the existing M3U parser the list it would
+ * have downloaded. The per-channel play URL is the standard `…/live/u/p/<id>.ts`,
+ * which the reader's player and our proxy already understand.
+ *
+ * Returned as a stream so it flows through spillToDisk like any other body. The
+ * API's own calls are direct-first, proxy-on-block, same as the get.php fetch.
+ */
+async function xtreamBodyStream(login) {
+  const headers = { 'user-agent': 'curl/8.5.0 (+https://genrewatch.com)' };
+  const fetchImpl = async (u) => {
+    let r = await fetch(u, { headers, signal: AbortSignal.timeout(60_000) });
+    if (!r.ok && looksIpBlocked(r.status) && config.playlists.proxyUrl) {
+      r = await fetch(u, {
+        headers,
+        signal: AbortSignal.timeout(60_000),
+        proxy: config.playlists.proxyUrl,
+      });
+    }
+    return r;
+  };
+  const channels = await liveChannels(login, { fetchImpl });
+  if (!channels.length) throw new Error('that line has no live channels');
+  const esc = (v) => String(v ?? '').replace(/"/g, '');
+  let m3u = '#EXTM3U\n';
+  for (const c of channels) {
+    const attrs = [
+      c.tvgId ? `tvg-id="${esc(c.tvgId)}"` : '',
+      c.chno != null ? `tvg-chno="${c.chno}"` : '',
+      c.logo ? `tvg-logo="${esc(c.logo)}"` : '',
+      `group-title="${esc(c.group)}"`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    m3u += `#EXTINF:-1 ${attrs},${c.name}\n${c.url}\n`;
+  }
+  return new Response(m3u).body;
+}
+
 export async function importPlaylist({ userId, playlistId = null, url, label, knownHash = null }) {
   if (!config.playlists.enabled) throw new Error('playlists are not configured');
 
@@ -72,9 +155,6 @@ export async function importPlaylist({ userId, playlistId = null, url, label, kn
   // second provider would wipe the channels of their first: the channel and status
   // writers fall back to "their first list" when given no id.
   const targetId = saved?.id ?? playlistId ?? null;
-  // Whether this call CREATED the row, as opposed to editing one that existed.
-  // Only a row we made may be removed when the import fails.
-  const addedRow = !playlistId;
 
   /**
    * Put back the address that was working, and say which one failed.
@@ -85,32 +165,42 @@ export async function importPlaylist({ userId, playlistId = null, url, label, kn
    */
   const restorePrevious = async () => {
     /*
-     * An ADD that failed leaves nothing behind.
+     * An ADD that failed is KEPT, not deleted.
      *
-     * There is no previous address to put back -- this row did not exist a moment
-     * ago -- so undoing it means removing the row entirely. Without this a typo
-     * while adding a second provider leaves a permanent broken list on the
-     * settings page that the reader has to notice and remove by hand, which is the
-     * same class of mess the rollback below was written to prevent, arrived at
-     * from the other direction.
-     *
-     * Deleted by id, and only the row this call created.
+     * Deleting it was meant to spare the reader a broken row they would have to
+     * remove by hand -- but it made a far worse bug: a provider that does not
+     * answer on the first try (a line that is briefly down, or one typed while the
+     * host is flapping) meant the add silently did nothing at all. Reported as
+     * "adding a new one doesn't save", which is exactly right. A new add has no
+     * earlier working address to protect, so the row stays with its error on it,
+     * the settings page shows it, and the poller retries it on a backoff.
      */
-    if (!previous) {
-      if (addedRow && targetId) await q.deletePlaylist(userId, targetId);
-      return false;
-    }
+    if (!previous) return 'kept';
     // Compared unsealed: seal() carries a random nonce, so two ciphertexts of the
     // same URL never match and a ciphertext comparison would always roll back.
     const before = open(previous.source_url, userId);
-    if (!before || before === url) return false;
+    // A refresh, or a re-save of the same address, has nothing to roll back to --
+    // and claiming "your previous address is still saved" when it never moved
+    // would be a lie. It stays a plain failure.
+    if (!before || before === url) return 'same';
+    /*
+     * The previous line was ALREADY failing, so there is no working credential to
+     * put back. Let the reader's new address stand even if it did not answer yet:
+     * snapping back to a dead provider they are trying to replace is the other
+     * half of "I can't change my list". (The dead IPTV host that prompted this had
+     * 1.4M channels stored but its domain no longer resolves at all.)
+     */
+    if (previous.last_error) return 'kept';
+    // A line that WAS working, edited to an address that does not answer: put the
+    // working one back untouched, so a typo never costs the reader a sealed
+    // credential they cannot read back.
     await q.savePlaylist({
       userId,
       playlistId: targetId,
       label: previous.label,
       sourceUrl: previous.source_url,
     });
-    return true;
+    return 'restored';
   };
 
   /*
@@ -140,22 +230,45 @@ export async function importPlaylist({ userId, playlistId = null, url, label, kn
   /** The file the body landed in. Not `parsed` -- that name is the URL, above. */
   let spilled = null;
   try {
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(60_000),
-      headers: { 'user-agent': 'curl/8.5.0 (+https://genrewatch.com)' },
-    });
-    if (!res.ok) throw new Error(`the provider answered ${res.status}`);
+    const headers = { 'user-agent': 'curl/8.5.0 (+https://genrewatch.com)' };
+    const pull = (proxy) =>
+      fetch(url, { signal: AbortSignal.timeout(60_000), headers, ...(proxy ? { proxy } : {}) });
 
-    // Only when an operator has actually set a ceiling. Checked before reading so
-    // that a wrong URL pointing at something huge costs one header round trip.
-    const cap = config.playlists.maxBytes;
-    const len = Number(res.headers.get('content-length') ?? 0);
-    if (cap > 0 && len > cap) {
-      throw new Error(`that list is ${Math.round(len / 1e6)}MB, which is larger than we store`);
+    // Direct first: the common case, and it keeps other people's catalogues off
+    // our home uplink. Only when a provider blocks our datacenter IP (see
+    // looksIpBlocked -- 403/429/451 or a vendor-custom code like 884) do we retry
+    // once through the residential egress, which the line accepts because it is a
+    // home IP. A 404/401 is left to stand as the honest answer it is.
+    let res = await pull(null);
+    if (!res.ok && looksIpBlocked(res.status) && config.playlists.proxyUrl) {
+      res.body?.cancel().catch(() => {});
+      res = await pull(config.playlists.proxyUrl);
     }
-    if (!res.body) throw new Error('the provider sent no body');
 
-    spilled = await spillToDisk(res.body, {
+    const cap = config.playlists.maxBytes;
+
+    // What spillToDisk reads: normally the provider's body, but when the panel
+    // forbids the raw M3U (a block-like status on an Xtream get.php line) we build
+    // the same list from its player_api instead -- the channels behind a different
+    // door. Anything that is not an Xtream line keeps the honest status.
+    let body;
+    const apiLogin = !res.ok && looksIpBlocked(res.status) ? loginFromM3uUrl(url) : null;
+    if (apiLogin) {
+      res.body?.cancel().catch(() => {});
+      body = await xtreamBodyStream(apiLogin);
+    } else {
+      if (!res.ok) throw new Error(`the provider answered ${res.status}`);
+      // Only when an operator has actually set a ceiling. Checked before reading so
+      // that a wrong URL pointing at something huge costs one header round trip.
+      const len = Number(res.headers.get('content-length') ?? 0);
+      if (cap > 0 && len > cap) {
+        throw new Error(`that list is ${Math.round(len / 1e6)}MB, which is larger than we store`);
+      }
+      if (!res.body) throw new Error('the provider sent no body');
+      body = res.body;
+    }
+
+    spilled = await spillToDisk(body, {
       onChunk: (chunk) => {
         bytes += chunk.byteLength ?? chunk.length;
         // Throwing here abandons the download and removes the file. A provider
@@ -168,14 +281,22 @@ export async function importPlaylist({ userId, playlistId = null, url, label, kn
       },
     });
   } catch (err) {
-    const message = err.name === 'TimeoutError' ? 'the provider did not respond' : err.message;
-    const restored = await restorePrevious();
+    const message =
+      err.name === 'TimeoutError' ? 'the provider did not respond' : humaniseFetchError(err);
+    const outcome = await restorePrevious();
     await q.markPlaylistError({ userId, playlistId: targetId, error: message });
-    throw new Error(
-      restored
-        ? `Could not read that list: ${message}. Your previous address is still saved.`
-        : `Could not read that list: ${message}`,
-    );
+    if (outcome === 'restored') {
+      throw new Error(
+        `Could not read that list: ${message}. Your previous address is still saved.`,
+      );
+    }
+    if (outcome === 'kept') {
+      // Saved -- the fetch is what failed. Say so, or it reads as "nothing happened".
+      throw new Error(
+        `Saved your address, but we could not read the list yet: ${message}. We will keep checking — edit or remove it below.`,
+      );
+    }
+    throw new Error(`Could not read that list: ${message}`);
   }
 
   // The hash of the body, accumulated above as it arrived. The provider offers no
@@ -254,17 +375,23 @@ export async function importPlaylist({ userId, playlistId = null, url, label, kn
       // Reached something, but not a playlist. Same rollback as a failed fetch: a
       // URL that answers with a login page is a typo like any other. The delete
       // that opened the transaction went back with it, so the old rows stand.
-      const restored = await restorePrevious();
+      const outcome = await restorePrevious();
       await q.markPlaylistError({
         userId,
         playlistId: targetId,
         error: 'no channels found in that file',
       });
-      throw new Error(
-        restored
-          ? 'No channels found in that file — is it an M3U playlist? Your previous address is still saved.'
-          : 'No channels found in that file — is it an M3U playlist?',
-      );
+      if (outcome === 'restored') {
+        throw new Error(
+          'No channels found in that file — is it an M3U playlist? Your previous address is still saved.',
+        );
+      }
+      if (outcome === 'kept') {
+        throw new Error(
+          'Saved your address, but that file had no channels — is it an M3U playlist? We will keep checking; edit or remove it below.',
+        );
+      }
+      throw new Error('No channels found in that file — is it an M3U playlist?');
     }
 
     await q.markPlaylistFresh({

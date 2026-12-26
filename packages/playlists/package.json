@@ -10,6 +10,7 @@
     "@genre/auth": "workspace:*",
     "@genre/catalog": "workspace:*",
     "@genre/config": "workspace:*",
-    "@genre/db": "workspace:*"
+    "@genre/db": "workspace:*",
+    "@profullstack/stream-providers": "^0.1.1"
   }
 }

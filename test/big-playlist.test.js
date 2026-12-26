@@ -158,7 +158,9 @@ describe('polling a large list', () => {
     expect(code).not.toContain('res.text()');
     // Straight from the wire to a file. It cannot go to the parser directly any
     // more: whether it is wanted at all is only knowable once it is all hashed.
-    expect(code).toContain('spillToDisk(res.body');
+    // The body is `res.body` normally, but a blocked Xtream line (0.29.0) builds
+    // it from the API, so the spill reads a `body` local rather than `res.body`.
+    expect(code).toContain('spillToDisk(body');
     // The digest is fed chunk by chunk. A hash of most of a file would silently
     // break the unchanged-poll short circuit rather than fail.
     expect(code).toContain('hash.update(chunk)');

@@ -2383,6 +2383,8 @@ export const Settings = ({
   // Sign in with CoinPay: { connected, email, onlyWayIn, notice, error }, or null
   // when CoinPay is not configured.
   coinpay = null,
+  // Connect hdtilt: { connected, lastSynced, notice, error }, or null when off.
+  hdtilt = null,
   /*
    * Every line this reader has, in their order, each already carrying the masked
    * address the handler worked out for it.
@@ -2725,7 +2727,13 @@ export const Settings = ({
       {contactError ? <p class="feedback error">{contactError}</p> : null}
       {contactSaved ? <p class="feedback ok">Contact details saved.</p> : null}
       <form method="post" action="/api/settings/contact">
-        {raw(renderProfileFields({ fields: SIGNUP_FIELDS, values: contact ?? {}, importOpenProfile: true }))}
+        {raw(
+          renderProfileFields({
+            fields: SIGNUP_FIELDS,
+            values: contact ?? {},
+            importOpenProfile: true,
+          }),
+        )}
         <button class="cta" type="submit">
           Save contact details
         </button>
@@ -2886,6 +2894,45 @@ export const Settings = ({
               Connect CoinPay
             </a>
           </>
+        )}
+      </section>
+    ) : null}
+
+    {hdtilt ? (
+      <section id="hdtilt">
+        <h2>hdtilt</h2>
+        <p class="muted small">
+          Keep your playlists in your <a href="https://hdtilt.com">hdtilt</a> account and we mirror
+          them here, so you add a line once instead of on every site.
+        </p>
+        {hdtilt.notice ? <p class="feedback ok">{hdtilt.notice}</p> : null}
+        {hdtilt.error ? (
+          <p class="feedback error" role="alert">
+            {hdtilt.error}
+          </p>
+        ) : null}
+        {hdtilt.connected ? (
+          <>
+            <p class="muted">
+              Connected. Your hdtilt playlists are imported and refresh automatically.
+            </p>
+            <div class="row">
+              <form method="post" action="/api/hdtilt/sync">
+                <button class="ghost" type="submit">
+                  Sync now
+                </button>
+              </form>
+              <form method="post" action="/api/hdtilt/disconnect">
+                <button class="ghost" type="submit">
+                  Disconnect hdtilt
+                </button>
+              </form>
+            </div>
+          </>
+        ) : (
+          <a class="ghost button" href="/api/hdtilt/connect?next=%2Fsettings">
+            Connect hdtilt
+          </a>
         )}
       </section>
     ) : null}

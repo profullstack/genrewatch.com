@@ -163,9 +163,15 @@ describe('the code behind it', () => {
 
   test('the package depends only on other packages, so the worker can import it', async () => {
     // packages/queue cannot import from apps/web; that is why this moved out of
-    // apps/web/src/lib at all.
+    // apps/web/src/lib at all. A published package (@profullstack/stream-providers,
+    // the Xtream-API import fallback) is fine -- the worker can import it like any
+    // npm dependency; what it must never pull in is one of THIS repo's apps.
     const pkg = JSON.parse(await src('../packages/playlists/package.json'));
-    expect(Object.keys(pkg.dependencies).every((d) => d.startsWith('@genre/'))).toBe(true);
+    expect(
+      Object.keys(pkg.dependencies).every(
+        (d) => d.startsWith('@genre/') || d.startsWith('@profullstack/'),
+      ),
+    ).toBe(true);
     expect(pkg.dependencies).not.toHaveProperty('@genre/web');
   });
 

@@ -257,6 +257,27 @@ export const config = {
     maxBytes: num('PLAYLIST_MAX_BYTES', 0),
 
     /**
+     * Residential egress, used only when a provider blocks our datacenter IP.
+     *
+     * Many IPTV panels refuse a datacenter address outright (403/429/451, or a
+     * vendor-custom code like 884 from 4kmedia's nginx) while serving the same
+     * line fine to a home connection. The import retries once through this proxy
+     * on a block-like status; a plain 404/401 is the provider answering honestly
+     * and is never retried. Empty by default, so the retry is simply skipped.
+     *
+     * A getter, not a snapshot, so it is a lever an operator can pull without a
+     * restart and a test can exercise -- a value read once at import is decided by
+     * whichever module imported config first, for the whole process.
+     *
+     * The sibling sports brand keeps the same route under config.sports.proxyUrl
+     * (SPORTS_PROXY_URL); this brand has no sports egress, so it lives with the
+     * playlists that use it and reads its own PLAYLIST_PROXY_URL.
+     */
+    get proxyUrl() {
+      return opt('PLAYLIST_PROXY_URL');
+    },
+
+    /**
      * Hard ceiling on entries stored from one list. 0 -- the default -- stores all.
      *
      * Was a constant of 20,000 in the parser, which silently truncated: a reader
