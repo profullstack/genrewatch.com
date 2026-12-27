@@ -21,6 +21,24 @@ const ProfullstackFooter = async () =>
 /** The pit.world network footer, last in <body>; nothing when pit.world is unreachable. */
 const PitFooter = async () => raw(await pitFooterHtml());
 
+// The first offer is the fallback without JavaScript. app.js picks one per page load.
+const PromoBanner = ({ id, dismissKey, href, cta, hidden, children }) => (
+  <div class="promo-banner" id={id} data-promo-key={dismissKey} hidden={hidden}>
+    <a class="promo-banner-link" href={href} rel="noopener sponsored" target="_blank">
+      <span class="promo-banner-text">{children}</span>
+      <span class="promo-banner-cta">{cta}</span>
+    </a>
+    <button
+      type="button"
+      class="promo-banner-close"
+      data-promo-close
+      aria-label="Dismiss this offer"
+    >
+      ×
+    </button>
+  </div>
+);
+
 /**
  * The single HTML shell. Everything renders through here, including the signed-out
  * landing page -- a second shell is how site-wide tags end up missing for exactly
@@ -165,33 +183,23 @@ export const Layout = (props) => (
       <a class="skip" href="#main">
         Skip to content
       </a>
-      {/* Cross-promo for 4K Media, the premium IPTV service featured on
-        ch4nnels.com. Dismissible, but the close handler rides in public/app.js:
-        the strict CSP (script-src 'self') forbids an inline script, so there is
-        no onclick here. The banner renders for everyone; app.js hides it on load
-        for anyone who has dismissed it before (localStorage). */}
-      <div class="promo-banner" id="promo-4k">
-        <a
-          class="promo-banner-link"
-          href="https://ch4nnels.com/p/4kmedia"
-          rel="noopener sponsored"
-          target="_blank"
-        >
-          <span class="promo-banner-text">
-            Watch everything in 4K — premium IPTV from 4K Media. Use code{' '}
-            <strong>GEORGE10</strong>
-          </span>
-          <span class="promo-banner-cta">Get it →</span>
-        </a>
-        <button
-          type="button"
-          class="promo-banner-close"
-          data-promo-close
-          aria-label="Dismiss this offer"
-        >
-          ×
-        </button>
-      </div>
+      <PromoBanner
+        id="promo-4k"
+        dismissKey="promo-4kmedia-dismissed"
+        href="https://ch4nnels.com/p/4kmedia"
+        cta="Get it →"
+      >
+        Watch everything in 4K — premium IPTV from 4K Media. Use code <strong>GEORGE10</strong>
+      </PromoBanner>
+      <PromoBanner
+        id="promo-necroiptv"
+        dismissKey="promo-necroiptv-dismissed"
+        href="https://ch4nnels.com/p/necroiptv"
+        cta="View plans →"
+        hidden
+      >
+        Watch live TV, sports and movies with <strong>NecroIPTV</strong>.
+      </PromoBanner>
       <header class="topbar">
         {/*
           The wordmark where there is room, the square mark where there is not.

@@ -2529,20 +2529,28 @@ li.result img {
     --ok: oklch(0.78 0.16 155);
   }
 }
-/* ------------------------------------------------ 4K Media cross-promo -- */
-/* A thin dismissible bar promoting ch4nnels.com's featured 4K IPTV service.
-   Markup in Layout.jsx, dismissal in public/app.js (CSP forbids inline JS). */
+/* ----------------------------------------------------- IPTV cross-promo -- */
 .promo-banner {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
   position: relative;
-  padding: 0.4rem 2rem 0.4rem 0.75rem;
+  padding: 0.4rem 2.75rem 0.4rem 0.75rem;
+  text-align: center;
   font-size: 0.85rem;
   line-height: 1.3;
   color: #eaf0ff;
   background: linear-gradient(90deg, #1b2a4a, #2a1b4a);
+}
+#promo-necroiptv {
+  background: linear-gradient(90deg, #103548, #12423d);
+}
+/* Reserve the space without flashing a dismissed offer before app.js runs. */
+@media (scripting: enabled) {
+  .promo-banner:not([data-promo-active]) {
+    visibility: hidden;
+  }
 }
 .promo-banner[hidden] {
   display: none;
