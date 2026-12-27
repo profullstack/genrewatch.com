@@ -2533,7 +2533,7 @@ export async function getPlaylists(userId) {
    */
   return sql`
     select id, user_id, label, position, managed, channel_count,
-           last_synced_at, last_error, created_at, source_url,
+           last_synced_at, last_error, created_at, source_url, hdtilt_id,
            shared, share_audience, shared_label
     from user_playlists
     where user_id = ${userId}
@@ -2591,6 +2591,26 @@ export async function renamePlaylist({ userId, playlistId = null, label }) {
 export async function getPlaylistFor({ userId, playlistId }) {
   const [row] = await sql`
     select * from user_playlists where user_id = ${userId} and id = ${playlistId}
+  `;
+  return row ?? null;
+}
+
+/**
+ * Stamp a list with the hdtilt playlist id it was mirrored from.
+ *
+ * Written after an hdtilt pull imports a row, so the next sync matches that same
+ * row by a stable id rather than by its label -- a rename, here or upstream, then
+ * updates in place instead of leaving a duplicate. A manually-added line is never
+ * stamped and stays null, which is also what tells the two apart in the UI.
+ *
+ * Both ids in the WHERE, like every other per-list write here: a playlist id on
+ * its own is the shape that writes into somebody else's row.
+ */
+export async function setPlaylistHdtiltId({ userId, playlistId, hdtiltId }) {
+  const [row] = await sql`
+    update user_playlists set hdtilt_id = ${hdtiltId ?? null}
+    where user_id = ${userId} and id = ${playlistId}
+    returning id, user_id, hdtilt_id
   `;
   return row ?? null;
 }

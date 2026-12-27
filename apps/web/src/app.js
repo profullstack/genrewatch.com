@@ -3466,6 +3466,10 @@ app.get('/settings', async (c) => {
       // cannot be refreshed or shown, and the card says so instead of drawing an
       // empty Address field.
       unreadable: !row.managed && !url && !opened.locked,
+      // Mirrored from the reader's hdtilt library rather than typed in by hand. The
+      // card shows a small tag when this is set; the view reads this boolean rather
+      // than the raw id.
+      fromHdtilt: Boolean(row.hdtilt_id),
     };
   });
   // Scarce invites left, for the settings line that points at /invites. A
@@ -3578,9 +3582,10 @@ function hdtiltSourceToUrl(source) {
 /**
  * Pull the reader's hdtilt library and mirror each entry as a playlist.
  *
- * Refreshes the access token ahead of expiry. Dedupes by label so a re-pull
- * updates the same row instead of piling up copies; one bad line is recorded on
- * its own row and does not stop the rest.
+ * Refreshes the access token ahead of expiry. Dedupes by the hdtilt playlist id
+ * stamped on each row (falling back to the label for rows not yet stamped) so a
+ * re-pull updates the same row -- even after a rename -- instead of piling up
+ * copies; one bad line is recorded on its own row and does not stop the rest.
  */
 async function pullHdtiltLibrary(user) {
   const cfg = hdtiltConfig();
@@ -3610,15 +3615,36 @@ async function pullHdtiltLibrary(user) {
 
   const playlists = Array.isArray(lib?.data?.playlists) ? lib.data.playlists : [];
   const existing = await q.getPlaylists(user.id);
+  // Match a library entry to an existing row by the hdtilt id it was stamped with
+  // first, and only fall back to the label for rows imported before they were
+  // stamped. The id is stable across a rename on either side; the label is not, so
+  // a rename used to produce a duplicate on the next pull. (bittorrented keys its
+  // rows the same way.) Manually-added rows carry no hdtilt id and never match here.
+  const byHdtiltId = new Map(existing.filter((p) => p.hdtilt_id).map((p) => [p.hdtilt_id, p]));
   const byLabel = new Map(existing.map((p) => [p.label, p]));
   let imported = 0;
   for (const p of playlists) {
     const url = hdtiltSourceToUrl(p.source);
     if (!url) continue;
     const label = String(p.name || 'hdtilt').slice(0, 120);
-    const match = byLabel.get(label);
+    // Each library entry has a stable id; `byHdtiltId` holds any row already tagged
+    // with it. Only when nothing is tagged yet do we fall back to matching by label.
+    const hdtiltId = String(p.id);
+    const match = byHdtiltId.get(hdtiltId) ?? byLabel.get(label);
     try {
-      await importPlaylist({ userId: user.id, playlistId: match?.id ?? null, url, label });
+      const result = await importPlaylist({
+        userId: user.id,
+        playlistId: match?.id ?? null,
+        url,
+        label,
+      });
+      // Stamp the row this landed in with the library id, so the next sync matches
+      // it by id and a rename never spawns a duplicate. importPlaylist returns the
+      // row id for a fresh add; a matched update keeps the id we already had.
+      const playlistId = result?.playlistId ?? match?.id ?? null;
+      if (playlistId) {
+        await q.setPlaylistHdtiltId({ userId: user.id, playlistId, hdtiltId });
+      }
       imported++;
     } catch {
       // Recorded on the row by importPlaylist; one dead line does not stop the rest.
