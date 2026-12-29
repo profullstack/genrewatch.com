@@ -2228,6 +2228,13 @@ app.get('/premium', async (c) => {
 });
 
 /**
+ * /pricing is where people and agents look first for what this costs. The page
+ * above is the answer, so both spellings are sent to it rather than left to 404.
+ */
+app.get('/pricing', (c) => c.redirect('/premium', 302));
+app.get('/pricing/', (c) => c.redirect('/premium', 302));
+
+/**
  * Buy a term.
  *
  * Renewing is the same call as joining and needs no special case: the grant stacks
