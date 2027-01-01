@@ -398,9 +398,12 @@ export const GenreChips = ({ genres }) =>
  * The consequence worth stating: at most ONE unit renders per page, and it is
  * always the low-profile text_link line (it carries its own "Sponsored" mark,
  * so no label is added here). The homepage carries none.
+ *
+ * Nor does any page for a paying member: pass the page's `user`, whose `adFree`
+ * app.js sets once per request.
  */
-export const Ad = ({ label = 'Advertisement', slot = config.ads.slot, adNetwork }) => {
-  if (!config.ads.enabled) return null;
+export const Ad = ({ label = 'Advertisement', slot = config.ads.slot, adNetwork, user }) => {
+  if (!config.ads.enabled || user?.adFree) return null;
   return (
     <aside class="ad ad-text_link" aria-label={label}>
       <div data-ad-network={adNetwork} data-cp-ad="" data-slot={slot} data-format="text_link" />

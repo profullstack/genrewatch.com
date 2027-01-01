@@ -297,7 +297,7 @@ export const CategoryPage = ({ user, category, genres, events }) => {
 
       {/* Under the heading, at the top of the content: never at the bottom,
           pressed against the footer. */}
-      <Ad />
+      <Ad user={user} />
 
       <section>
         <h2>Genres</h2>
@@ -360,7 +360,7 @@ export const GenrePage = ({ user, genre, subjects, events, following }) => (
         finished one thing and not started the next. Not floated beside the
         content, and not at the very bottom where it would be billed without
         ever being looked at. */}
-    <Ad />
+    <Ad user={user} />
 
     <section>
       <h2>Names in {genre.name}</h2>
@@ -518,7 +518,7 @@ export const SubjectPage = ({
       />
     </section>
 
-    <Ad />
+    <Ad user={user} />
 
     {/* Already out. Bounded to a dozen: this is "what is this and can I watch it",
         not an archive of fourteen seasons. */}
@@ -1248,7 +1248,7 @@ export const EventPage = ({
         signedIn={Boolean(user)}
       />
 
-      <Ad />
+      <Ad user={user} />
 
       <section id="comments">
         <h2>Comments</h2>
@@ -1346,7 +1346,7 @@ export const SearchPage = ({ user, term, category, results, owned }) => (
         footer. Only once there are results: an ad over an empty result set is
         the only thing on the page, which is both worse to read and billed
         identically. */}
-    {term && results.total > 0 ? <Ad /> : null}
+    {term && results.total > 0 ? <Ad user={user} /> : null}
 
     {!term ? (
       <p class="muted">
