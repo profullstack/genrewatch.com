@@ -311,6 +311,23 @@ const crawlGateway = createGateway({
    */
   denyCidrs: OVH_RANGES,
   chargeSpoofedBrowsers: true,
+  /*
+   * A browser from a data centre pays (x402-gateway 0.25). 2027-01-01, dev2
+   * nginx, 19 hours: a third of the Chrome page loads here came from Tencent
+   * Cloud, AWS and other hosting ranges. Verified Googlebot and Bingbot are
+   * checked by address first and read free.
+   */
+  chargeHosting: true,
+  /*
+   * The other swarm: deep pages opened from nowhere (Sec-Fetch-Site: none,
+   * no referrer), one per address, all day (/events/ and /subjects/, about
+   * 3,000 in 19 hours). Past 20 such loads in 5 minutes each is sold a pass
+   * (0.21). In-site links, search and other sites are untouched; a reader
+   * who opens an emailed link while it is on signs in and reads.
+   */
+  coldDirect: { paths: ['/events/', '/subjects/'] },
+  // Our own NicheDB crawler, by name AND address (dev2 docker, loopback, dev2).
+  trustedCrawlers: [{ userAgent: 'niche-db/', cidrs: ['172.16.0.0/12', '127.0.0.0/8', '23.95.228.174/32'] }],
   // A session cookie that is merely present is a hint, never a pass (x402-gateway
   // 0.18.3): it spares a signed-in reader's odd browser string, but GPTBot with a
   // made-up cookie is still charged. It used to be `exempt`, which let it read free.
