@@ -60,6 +60,30 @@ describe('the ad runtime', () => {
 });
 
 describe('what gets rendered, and where', () => {
+  test('a paying member sees no ad; a visitor and a free account do', async () => {
+    const ad = (user) =>
+      load('slot-for-the-test', 'components.jsx', { component: 'Ad', args: { user } });
+    expect(await ad({ id: '1', adFree: false })).toContain('data-cp-ad');
+    expect(await ad(null)).toContain('data-cp-ad');
+    const { Ad } = await import('../apps/web/src/views/components.jsx');
+    const saved = process.env.CRAWLPROOF_AD_SLOT;
+    process.env.CRAWLPROOF_AD_SLOT = 'slot-for-the-test';
+    try {
+      expect(Ad({ user: null })).not.toBeNull();
+      expect(Ad({ user: { id: '1', adFree: true } })).toBeNull();
+    } finally {
+      if (saved === undefined) delete process.env.CRAWLPROOF_AD_SLOT;
+      else process.env.CRAWLPROOF_AD_SLOT = saved;
+    }
+  });
+
+  test('every placement says who is looking, and app.js decides it per request', async () => {
+    const root = new URL('../apps/web/src/', import.meta.url).pathname;
+    const pages = await readFile(`${root}views/pages.jsx`, 'utf8');
+    for (const tag of pages.match(/<Ad[\s/>][^>]*>/g)) expect(tag).toContain('user={user}');
+    expect(await readFile(`${root}app.js`, 'utf8')).toContain('user.adFree = adFree');
+  });
+
   /*
    * The rule the whole placement rests on: ad.js bills an impression when it
    * FILLS a unit, at that single scan, with no visibility check. A unit hidden
@@ -125,7 +149,7 @@ describe('what gets rendered, and where', () => {
     const start = pages.indexOf('export const SubjectPage = ');
     const next = pages.indexOf('export const ', start + 10);
     const body = pages.slice(start, next > 0 ? next : undefined);
-    const ad = body.indexOf('<Ad />');
+    const ad = body.indexOf('<Ad user={user} />');
     expect(ad).toBeGreaterThan(body.indexOf('Coming up'));
     expect(ad).toBeLessThan(body.indexOf('Already out'));
   });
